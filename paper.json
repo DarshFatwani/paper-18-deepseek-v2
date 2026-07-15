@@ -1,0 +1,166 @@
+{
+  "order": 18,
+  "slug": "deepseek-v2",
+  "title": "DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model",
+  "shortTitle": "DeepSeek-V2",
+  "authors": "DeepSeek-AI",
+  "year": 2024,
+  "arxiv": "2405.04434",
+  "module": "Mixture of Experts",
+  "difficulty": "Advanced",
+  "minutes": 95,
+  "prerequisites": [
+    "Multi-head attention, causal masking, and autoregressive KV caching",
+    "RoPE and low-rank projection as learned compression",
+    "DeepSeekMoE shared and fine-grained routed experts"
+  ],
+  "oneLine": "DeepSeek-V2 combines compressed-cache Multi-head Latent Attention with fine-grained MoE to reduce both attention-state bandwidth and activated feed-forward parameters.",
+  "problem": [
+    "Standard multi-head attention caches full key and value vectors for every past token and head, making long-context decoding memory-bandwidth bound.",
+    "Dense feed-forward blocks activate every parameter for every token, limiting how much model capacity can be added economically.",
+    "The architecture must compress attention state without losing positional information and combine that saving with a practical sparse-expert system."
+  ],
+  "intuition": [
+    "Instead of storing a full customized folder for each attention head, MLA stores a compact master file per token and reconstructs the content each head needs.",
+    "RoPE's position-dependent part cannot be folded into the same reconstruction cleanly, so MLA keeps a small separate positional label.",
+    "After attention, shared staff handle universal knowledge while a router calls a few fine-grained specialists. MLA saves growing cache state; MoE saves active feed-forward work."
+  ],
+  "visual": {
+    "title": "Two bottlenecks, two compression mechanisms",
+    "caption": "MLA compresses what is cached across time; DeepSeekMoE sparsifies which feed-forward parameters run now.",
+    "steps": [
+      "Down-project hidden state h_t into a compact key-value latent and form a separate RoPE key component.",
+      "Cache only the compact latent plus positional component for each past token.",
+      "Reconstruct content keys and values as needed, combine content and positional attention scores, and produce the attention output.",
+      "Run shared experts plus a top-k subset of fine-grained routed experts, then merge both paths into the residual stream."
+    ]
+  },
+  "math": [
+    {
+      "name": "Compressed KV latent",
+      "formula": "c_t^KV = W_DKV h_t; k_t^C = W_UK c_t^KV; v_t^C = W_UV c_t^KV",
+      "plainEnglish": "A learned down-projection creates the small state kept per token; up-projections recover the content key and value information required by attention.",
+      "variables": [
+        "h_t: hidden state at position t",
+        "c_t^KV: cached low-rank key-value latent",
+        "W_DKV: down-projection",
+        "W_UK, W_UV: key and value reconstruction matrices"
+      ]
+    },
+    {
+      "name": "Decoupled positional path",
+      "formula": "k_t^R = RoPE(W_KR h_t, t); q_t = concat(q_t^C, RoPE(q_t^R, t))",
+      "plainEnglish": "Content and position travel in separate subspaces. The small rotated component preserves relative-position interaction that cannot be absorbed into ordinary low-rank reconstruction.",
+      "variables": [
+        "k_t^R: cached positional key component",
+        "q_t^C: query content component",
+        "q_t^R: query positional component",
+        "t: token position"
+      ]
+    },
+    {
+      "name": "Cache scaling",
+      "formula": "ordinary cache/token ≈ H(d_k + d_v); MLA cache/token ≈ d_c + d_R",
+      "plainEnglish": "Full per-head keys and values are replaced by one compact latent plus a small RoPE component, trading extra projection arithmetic for much less memory traffic.",
+      "variables": [
+        "H: attention-head count",
+        "d_k, d_v: per-head key and value dimensions",
+        "d_c: compressed latent dimension",
+        "d_R: decoupled RoPE dimension"
+      ]
+    }
+  ],
+  "workedExample": {
+    "title": "A toy 4× cache reduction",
+    "setup": "Use 4 heads with key and value dimensions 8 each. Ordinary caching stores 4 × (8 + 8) = 64 values per token. MLA uses a 12-value KV latent plus a 4-value RoPE key.",
+    "steps": [
+      "MLA stores 12 + 4 = 16 values per past token rather than 64.",
+      "At 10,000 tokens, the toy per-layer cache falls from 640,000 to 160,000 values.",
+      "During attention, up-projections reconstruct content keys and values while the small cached RoPE component contributes position.",
+      "A separate MoE layer then runs all shared experts and only its selected routed experts, addressing a different compute bottleneck."
+    ],
+    "answer": "The simplified example gives a 4× cache reduction. The saved bandwidth is bought with reconstruction arithmetic, so end-to-end decoding—not storage alone—must be benchmarked."
+  },
+  "implementation": [
+    "Compute cache bytes per token per layer from latent dimensions, RoPE dimensions, dtype, batch size, and context length.",
+    "Keep content and positional paths distinct and verify that incremental decoding uses exactly the same RoPE positions and factorization as training.",
+    "Fuse latent reconstruction into attention projections where possible to avoid replacing saved cache reads with large intermediate writes.",
+    "Report MLA reconstruction FLOPs, prefill score cost, cache bandwidth, shared-expert work, routed-expert work, and all-to-all communication separately."
+  ],
+  "readingGuide": {
+    "before": [
+      "Calculate ordinary KV-cache values per token for a toy multi-head attention layer.",
+      "Review RoPE and mark why its rotation depends on token position."
+    ],
+    "while": [
+      "Label every MLA down-projection, up-projection, content component, and RoPE component with its shape.",
+      "Draw exactly what persists in the incremental-decoding cache versus what is reconstructed temporarily.",
+      "Read the MoE section as a second efficiency axis and keep total versus activated parameters separate."
+    ],
+    "after": [
+      "Explain why MLA reduces decoding cache without removing quadratic attention-score work during prefill.",
+      "Compare MLA and MoE by naming the resource and scaling variable each one targets."
+    ]
+  },
+  "memoryHooks": [
+    "MLA caches a latent, not every full per-head key and value.",
+    "Decoupled RoPE keeps a small positional path beside the content latent.",
+    "MLA attacks cache bandwidth; MoE attacks activated feed-forward capacity.",
+    "DeepSeek-V2 reports 236B total parameters and roughly 21B activated per token."
+  ],
+  "interview": [
+    {
+      "question": "What problem does Multi-head Latent Attention solve?",
+      "answer": "It reduces autoregressive KV-cache memory and bandwidth by caching a compact learned latent plus a small positional component instead of full keys and values for every head."
+    },
+    {
+      "question": "Why does MLA keep a separate RoPE component?",
+      "answer": "Position-dependent rotation does not combine cleanly with the same low-rank absorption used for ordinary content projections, so a small decoupled positional key is cached separately."
+    },
+    {
+      "question": "How do MLA and MoE complement each other?",
+      "answer": "MLA reduces attention state that grows with context length. MoE increases feed-forward parameter capacity while limiting the experts activated for each token."
+    }
+  ],
+  "pitfalls": [
+    "Describing MLA as generic low-rank attention without the decoupled RoPE path.",
+    "Claiming cache compression removes causal attention's quadratic score computation during long-sequence prefill.",
+    "Comparing 236B total parameters directly with a dense model's active compute.",
+    "Ignoring reconstruction arithmetic, temporary tensors, always-active shared experts, or expert communication in benchmarks."
+  ],
+  "quiz": [
+    {
+      "question": "What does MLA primarily cache for each past token?",
+      "choices": [
+        "A compact KV latent plus a small RoPE component",
+        "Every full key and value head",
+        "Only attention probabilities",
+        "Expert weights"
+      ],
+      "correct": 0,
+      "explanation": "That compressed representation is the source of MLA's decoding memory and bandwidth reduction."
+    },
+    {
+      "question": "Which cost does MLA not eliminate?",
+      "choices": [
+        "Quadratic attention scores during full prefill",
+        "Per-token KV storage reduction",
+        "Low-rank reconstruction",
+        "Position information"
+      ],
+      "correct": 0,
+      "explanation": "Compression changes cached representations, but ordinary causal attention still compares queries with past positions."
+    },
+    {
+      "question": "Why are MLA and MoE complementary?",
+      "choices": [
+        "They target cache state and active feed-forward work respectively",
+        "They both remove tokenization",
+        "They both run every parameter",
+        "They eliminate all communication"
+      ],
+      "correct": 0,
+      "explanation": "The two mechanisms attack different resources and different parts of a Transformer block."
+    }
+  ]
+}

@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en" data-theme="moe">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="A beginner-first, end-to-end visual guide to DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model.">
+  <meta property="og:title" content="DeepSeek-V2 — Paper 18 Explained">
+  <meta property="og:description" content="Intuition, visual mechanism, math, worked example, implementation notes, interview prep, and quiz.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://darshfatwani.github.io/paper-18-deepseek-v2/">
+  <meta property="og:image" content="https://darshfatwani.github.io/paper-18-deepseek-v2/og.jpg">
+  <link rel="canonical" href="https://darshfatwani.github.io/paper-18-deepseek-v2/">
+  <title>DeepSeek-V2 · Paper 18 Explained</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#lesson">Skip to lesson</a>
+  <div class="reading-line" aria-hidden="true"><span id="reading-progress"></span></div>
+  <header class="site-header">
+    <a class="brand" href="#top" aria-label="Paper explained home">
+      <span class="brand-mark">P/18</span>
+      <span>Paper, decoded.</span>
+    </a>
+    <nav class="desktop-nav" aria-label="Lesson sections">
+      <a href="#intuition">Intuition</a>
+      <a href="#visual">Visual</a>
+      <a href="#math">Math</a>
+      <a href="#paper">Paper guide</a>
+      <a href="#interview">Interview</a>
+    </nav>
+    <a class="header-link" href="https://arxiv.org/abs/2405.04434" target="_blank" rel="noreferrer">Original paper ↗</a>
+  </header>
+
+  <main id="lesson">
+    <section class="hero" id="top">
+      <div class="hero-copy reveal">
+        <div class="meta-row">
+          <span class="pill">Paper 18 / 27</span>
+          <span>Mixture of Experts</span>
+          <span>2024</span>
+        </div>
+        <p class="kicker">ZERO → INTUITION → MATH → IMPLEMENTATION</p>
+        <h1>DeepSeek-V2: A Strong, Economical, and Efficient Mixture-of-Experts Language Model</h1>
+        <p class="hero-summary">DeepSeek-V2 combines compressed-cache Multi-head Latent Attention with fine-grained MoE to reduce both attention-state bandwidth and activated feed-forward parameters.</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="#problem">Start the lesson</a>
+          <a class="button button-secondary" href="https://arxiv.org/pdf/2405.04434" target="_blank" rel="noreferrer">Open paper PDF ↗</a>
+        </div>
+      </div>
+      <aside class="paper-ticket reveal" aria-label="Paper overview">
+        <div class="ticket-top"><span>READING PASS</span><strong>18</strong></div>
+        <div class="ticket-center">
+          <p>DeepSeek-V2</p>
+          <div class="ticket-code" aria-hidden="true"><i style="height:30px"></i><i style="height:37px"></i><i style="height:16px"></i><i style="height:23px"></i><i style="height:30px"></i><i style="height:37px"></i><i style="height:16px"></i><i style="height:23px"></i><i style="height:30px"></i><i style="height:37px"></i><i style="height:16px"></i><i style="height:23px"></i><i style="height:30px"></i><i style="height:37px"></i><i style="height:16px"></i><i style="height:23px"></i><i style="height:30px"></i><i style="height:37px"></i><i style="height:16px"></i><i style="height:23px"></i><i style="height:30px"></i><i style="height:37px"></i></div>
+        </div>
+        <dl>
+          <div><dt>Authors</dt><dd>DeepSeek-AI</dd></div>
+          <div><dt>Level</dt><dd>Advanced</dd></div>
+          <div><dt>Time</dt><dd>95 min</dd></div>
+          <div><dt>arXiv</dt><dd>2405.04434</dd></div>
+        </dl>
+      </aside>
+    </section>
+
+    <section class="lesson-strip" aria-label="Lesson path">
+      <span><b>01</b>Problem</span>
+<span><b>02</b>Intuition</span>
+<span><b>03</b>Mechanism</span>
+<span><b>04</b>Math</span>
+<span><b>05</b>Example</span>
+<span><b>06</b>Build</span>
+<span><b>07</b>Read</span>
+<span><b>08</b>Recall</span>
+<span><b>09</b>Interview</span>
+<span><b>10</b>Quiz</span>
+    </section>
+
+    <section class="content-section" id="prerequisites" data-section="prerequisites">
+      
+  <div class="section-head">
+    <p class="eyebrow">Before you begin</p>
+    <h2>Three ideas to know first</h2>
+    <p class="section-lede">Do not worry if these are fuzzy. Use them as a checklist, then return after the lesson.</p>
+  </div>
+      <div class="prereq-grid"><article><span>01</span><p>Multi-head attention, causal masking, and autoregressive KV caching</p></article>
+<article><span>02</span><p>RoPE and low-rank projection as learned compression</p></article>
+<article><span>03</span><p>DeepSeekMoE shared and fine-grained routed experts</p></article></div>
+      <button class="complete-button" type="button" data-complete="prerequisites">Mark section complete</button>
+    </section>
+
+    <section class="content-section split-section" id="problem" data-section="problem">
+      <div>
+  <div class="section-head">
+    <p class="eyebrow">01 · The problem</p>
+    <h2>Why did this paper need to exist?</h2>
+    
+  </div></div>
+      <div class="big-list"><article class="reveal"><span>01</span><p>Standard multi-head attention caches full key and value vectors for every past token and head, making long-context decoding memory-bandwidth bound.</p></article>
+<article class="reveal"><span>02</span><p>Dense feed-forward blocks activate every parameter for every token, limiting how much model capacity can be added economically.</p></article>
+<article class="reveal"><span>03</span><p>The architecture must compress attention state without losing positional information and combine that saving with a practical sparse-expert system.</p></article></div>
+      <button class="complete-button" type="button" data-complete="problem">Mark section complete</button>
+    </section>
+
+    <section class="content-section" id="intuition" data-section="intuition">
+      
+  <div class="section-head">
+    <p class="eyebrow">02 · Intuition</p>
+    <h2>Build the mental model before the equations</h2>
+    <p class="section-lede">If you can retell these ideas in your own words, the derivation will feel much lighter.</p>
+  </div>
+      <div class="intuition-grid"><article class="number-card reveal"><span>01</span><p>Instead of storing a full customized folder for each attention head, MLA stores a compact master file per token and reconstructs the content each head needs.</p></article>
+<article class="number-card reveal"><span>02</span><p>RoPE&#039;s position-dependent part cannot be folded into the same reconstruction cleanly, so MLA keeps a small separate positional label.</p></article>
+<article class="number-card reveal"><span>03</span><p>After attention, shared staff handle universal knowledge while a router calls a few fine-grained specialists. MLA saves growing cache state; MoE saves active feed-forward work.</p></article></div>
+      <button class="complete-button" type="button" data-complete="intuition">Mark section complete</button>
+    </section>
+
+    <section class="content-section visual-section" id="visual" data-section="visual">
+      
+  <div class="section-head">
+    <p class="eyebrow">03 · Visual mechanism</p>
+    <h2>Two bottlenecks, two compression mechanisms</h2>
+    <p class="section-lede">MLA compresses what is cached across time; DeepSeekMoE sparsifies which feed-forward parameters run now.</p>
+  </div>
+      <div class="visual-lab reveal" data-visual>
+        <div class="pipeline" role="img" aria-label="Two bottlenecks, two compression mechanisms: four-stage mechanism"><div class="pipeline-node is-active" data-node="0"><span>1</span><strong>Token</strong></div><div class="pipeline-arrow" aria-hidden="true">→</div>
+<div class="pipeline-node" data-node="1"><span>2</span><strong>Router</strong></div><div class="pipeline-arrow" aria-hidden="true">→</div>
+<div class="pipeline-node" data-node="2"><span>3</span><strong>Selected experts</strong></div><div class="pipeline-arrow" aria-hidden="true">→</div>
+<div class="pipeline-node" data-node="3"><span>4</span><strong>Weighted result</strong></div></div>
+        <div class="visual-steps"><button type="button" class="visual-step is-active" data-step="0"><span>1</span>Down-project hidden state h_t into a compact key-value latent and form a separate RoPE key component.</button>
+<button type="button" class="visual-step" data-step="1"><span>2</span>Cache only the compact latent plus positional component for each past token.</button>
+<button type="button" class="visual-step" data-step="2"><span>3</span>Reconstruct content keys and values as needed, combine content and positional attention scores, and produce the attention output.</button>
+<button type="button" class="visual-step" data-step="3"><span>4</span>Run shared experts plus a top-k subset of fine-grained routed experts, then merge both paths into the residual stream.</button></div>
+        <div class="visual-status" aria-live="polite"><span>Step 1</span><p>Down-project hidden state h_t into a compact key-value latent and form a separate RoPE key component.</p></div>
+      </div>
+      <button class="complete-button" type="button" data-complete="visual">Mark section complete</button>
+    </section>
+
+    <section class="content-section" id="math" data-section="math">
+      
+  <div class="section-head">
+    <p class="eyebrow">04 · The math</p>
+    <h2>Decode the equations, one block at a time</h2>
+    <p class="section-lede">Read the plain-English sentence first. Then match each symbol to its job.</p>
+  </div>
+      <div class="math-stack">
+      <article class="math-card reveal">
+        <div class="math-number">M1</div>
+        <div>
+          <h3>Compressed KV latent</h3>
+          <div class="formula" role="math" aria-label="Compressed KV latent">c_t^KV = W_DKV h_t; k_t^C = W_UK c_t^KV; v_t^C = W_UV c_t^KV</div>
+          <p>A learned down-projection creates the small state kept per token; up-projections recover the content key and value information required by attention.</p>
+          <details>
+            <summary>Decode every symbol</summary>
+            <ul class="symbol-list"><li>h_t: hidden state at position t</li>
+<li>c_t^KV: cached low-rank key-value latent</li>
+<li>W_DKV: down-projection</li>
+<li>W_UK, W_UV: key and value reconstruction matrices</li></ul>
+          </details>
+        </div>
+      </article>
+
+      <article class="math-card reveal">
+        <div class="math-number">M2</div>
+        <div>
+          <h3>Decoupled positional path</h3>
+          <div class="formula" role="math" aria-label="Decoupled positional path">k_t^R = RoPE(W_KR h_t, t); q_t = concat(q_t^C, RoPE(q_t^R, t))</div>
+          <p>Content and position travel in separate subspaces. The small rotated component preserves relative-position interaction that cannot be absorbed into ordinary low-rank reconstruction.</p>
+          <details>
+            <summary>Decode every symbol</summary>
+            <ul class="symbol-list"><li>k_t^R: cached positional key component</li>
+<li>q_t^C: query content component</li>
+<li>q_t^R: query positional component</li>
+<li>t: token position</li></ul>
+          </details>
+        </div>
+      </article>
+
+      <article class="math-card reveal">
+        <div class="math-number">M3</div>
+        <div>
+          <h3>Cache scaling</h3>
+          <div class="formula" role="math" aria-label="Cache scaling">ordinary cache/token ≈ H(d_k + d_v); MLA cache/token ≈ d_c + d_R</div>
+          <p>Full per-head keys and values are replaced by one compact latent plus a small RoPE component, trading extra projection arithmetic for much less memory traffic.</p>
+          <details>
+            <summary>Decode every symbol</summary>
+            <ul class="symbol-list"><li>H: attention-head count</li>
+<li>d_k, d_v: per-head key and value dimensions</li>
+<li>d_c: compressed latent dimension</li>
+<li>d_R: decoupled RoPE dimension</li></ul>
+          </details>
+        </div>
+      </article></div>
+      <button class="complete-button" type="button" data-complete="math">Mark section complete</button>
+    </section>
+
+    <section class="content-section example-section" id="example" data-section="example">
+      
+  <div class="section-head">
+    <p class="eyebrow">05 · Worked example</p>
+    <h2>A toy 4× cache reduction</h2>
+    <p class="section-lede">Use 4 heads with key and value dimensions 8 each. Ordinary caching stores 4 × (8 + 8) = 64 values per token. MLA uses a 12-value KV latent plus a 4-value RoPE key.</p>
+  </div>
+      <ol class="worked-steps"><li>MLA stores 12 + 4 = 16 values per past token rather than 64.</li>
+<li>At 10,000 tokens, the toy per-layer cache falls from 640,000 to 160,000 values.</li>
+<li>During attention, up-projections reconstruct content keys and values while the small cached RoPE component contributes position.</li>
+<li>A separate MoE layer then runs all shared experts and only its selected routed experts, addressing a different compute bottleneck.</li></ol>
+      <div class="answer-box"><span>Answer</span><p>The simplified example gives a 4× cache reduction. The saved bandwidth is bought with reconstruction arithmetic, so end-to-end decoding—not storage alone—must be benchmarked.</p></div>
+      <button class="complete-button" type="button" data-complete="example">Mark section complete</button>
+    </section>
+
+    <section class="content-section split-section" id="implementation" data-section="implementation">
+      <div>
+  <div class="section-head">
+    <p class="eyebrow">06 · Build it</p>
+    <h2>What changes when theory meets code?</h2>
+    <p class="section-lede">These are the checks that keep a correct-looking implementation from becoming a slow or unstable one.</p>
+  </div></div>
+      <ul class="check-list"><li>Compute cache bytes per token per layer from latent dimensions, RoPE dimensions, dtype, batch size, and context length.</li>
+<li>Keep content and positional paths distinct and verify that incremental decoding uses exactly the same RoPE positions and factorization as training.</li>
+<li>Fuse latent reconstruction into attention projections where possible to avoid replacing saved cache reads with large intermediate writes.</li>
+<li>Report MLA reconstruction FLOPs, prefill score cost, cache bandwidth, shared-expert work, routed-expert work, and all-to-all communication separately.</li></ul>
+      <button class="complete-button" type="button" data-complete="implementation">Mark section complete</button>
+    </section>
+
+    <section class="content-section paper-section" id="paper" data-section="paper">
+      
+  <div class="section-head">
+    <p class="eyebrow">07 · Original paper</p>
+    <h2>Read the paper without getting lost</h2>
+    <p class="section-lede">Use three passes. You are not supposed to understand every appendix on the first read.</p>
+  </div>
+      <div class="reading-grid">
+        <article><span>PASS 1</span><h3>Before reading</h3><ul><li>Calculate ordinary KV-cache values per token for a toy multi-head attention layer.</li>
+<li>Review RoPE and mark why its rotation depends on token position.</li></ul></article>
+        <article><span>PASS 2</span><h3>While reading</h3><ul><li>Label every MLA down-projection, up-projection, content component, and RoPE component with its shape.</li>
+<li>Draw exactly what persists in the incremental-decoding cache versus what is reconstructed temporarily.</li>
+<li>Read the MoE section as a second efficiency axis and keep total versus activated parameters separate.</li></ul></article>
+        <article><span>PASS 3</span><h3>After reading</h3><ul><li>Explain why MLA reduces decoding cache without removing quadratic attention-score work during prefill.</li>
+<li>Compare MLA and MoE by naming the resource and scaling variable each one targets.</li></ul></article>
+      </div>
+      <div class="paper-cta">
+        <div><p class="eyebrow">PRIMARY SOURCE</p><h3>DeepSeek-V2</h3><p>DeepSeek-AI · 2024 · arXiv:2405.04434</p></div>
+        <div><a class="button button-primary" href="https://arxiv.org/abs/2405.04434" target="_blank" rel="noreferrer">Abstract ↗</a><a class="button button-secondary" href="https://arxiv.org/pdf/2405.04434" target="_blank" rel="noreferrer">PDF ↗</a></div>
+      </div>
+      <button class="complete-button" type="button" data-complete="paper">Mark section complete</button>
+    </section>
+
+    <section class="content-section recall-section" id="recall" data-section="recall">
+      
+  <div class="section-head">
+    <p class="eyebrow">08 · Remember</p>
+    <h2>The small set of ideas worth carrying forward</h2>
+    
+  </div>
+      <div class="memory-grid"><article><span>1</span><p>MLA caches a latent, not every full per-head key and value.</p></article>
+<article><span>2</span><p>Decoupled RoPE keeps a small positional path beside the content latent.</p></article>
+<article><span>3</span><p>MLA attacks cache bandwidth; MoE attacks activated feed-forward capacity.</p></article>
+<article><span>4</span><p>DeepSeek-V2 reports 236B total parameters and roughly 21B activated per token.</p></article></div>
+      <div class="pitfall-box"><h3>Common traps</h3><ul><li>Describing MLA as generic low-rank attention without the decoupled RoPE path.</li>
+<li>Claiming cache compression removes causal attention&#039;s quadratic score computation during long-sequence prefill.</li>
+<li>Comparing 236B total parameters directly with a dense model&#039;s active compute.</li>
+<li>Ignoring reconstruction arithmetic, temporary tensors, always-active shared experts, or expert communication in benchmarks.</li></ul></div>
+      <button class="complete-button" type="button" data-complete="recall">Mark section complete</button>
+    </section>
+
+    <section class="content-section" id="interview" data-section="interview">
+      
+  <div class="section-head">
+    <p class="eyebrow">09 · Interview prep</p>
+    <h2>Questions that reveal real understanding</h2>
+    <p class="section-lede">Say your answer aloud before opening the explanation.</p>
+  </div>
+      <div class="interview-list">
+      <details class="interview-card">
+        <summary><span>Q1</span>What problem does Multi-head Latent Attention solve?</summary>
+        <p>It reduces autoregressive KV-cache memory and bandwidth by caching a compact learned latent plus a small positional component instead of full keys and values for every head.</p>
+      </details>
+
+      <details class="interview-card">
+        <summary><span>Q2</span>Why does MLA keep a separate RoPE component?</summary>
+        <p>Position-dependent rotation does not combine cleanly with the same low-rank absorption used for ordinary content projections, so a small decoupled positional key is cached separately.</p>
+      </details>
+
+      <details class="interview-card">
+        <summary><span>Q3</span>How do MLA and MoE complement each other?</summary>
+        <p>MLA reduces attention state that grows with context length. MoE increases feed-forward parameter capacity while limiting the experts activated for each token.</p>
+      </details></div>
+      <button class="complete-button" type="button" data-complete="interview">Mark section complete</button>
+    </section>
+
+    <section class="content-section quiz-section" id="quiz" data-section="quiz">
+      
+  <div class="section-head">
+    <p class="eyebrow">10 · Self-check</p>
+    <h2>Can you retrieve the core ideas?</h2>
+    <p class="section-lede">Retrieval beats rereading. Check each answer and explain why the alternatives fail.</p>
+  </div>
+      <div class="quiz-list">
+      <fieldset class="quiz-card" data-correct="0" data-explanation="That compressed representation is the source of MLA&#039;s decoding memory and bandwidth reduction.">
+        <legend><span>1</span>What does MLA primarily cache for each past token?</legend>
+        <div class="quiz-options">
+          <label><input type="radio" name="quiz-0" value="0"><span>A compact KV latent plus a small RoPE component</span></label>
+<label><input type="radio" name="quiz-0" value="1"><span>Every full key and value head</span></label>
+<label><input type="radio" name="quiz-0" value="2"><span>Only attention probabilities</span></label>
+<label><input type="radio" name="quiz-0" value="3"><span>Expert weights</span></label>
+        </div>
+        <button class="button button-secondary check-answer" type="button">Check answer</button>
+        <p class="quiz-feedback" aria-live="polite"></p>
+      </fieldset>
+
+      <fieldset class="quiz-card" data-correct="0" data-explanation="Compression changes cached representations, but ordinary causal attention still compares queries with past positions.">
+        <legend><span>2</span>Which cost does MLA not eliminate?</legend>
+        <div class="quiz-options">
+          <label><input type="radio" name="quiz-1" value="0"><span>Quadratic attention scores during full prefill</span></label>
+<label><input type="radio" name="quiz-1" value="1"><span>Per-token KV storage reduction</span></label>
+<label><input type="radio" name="quiz-1" value="2"><span>Low-rank reconstruction</span></label>
+<label><input type="radio" name="quiz-1" value="3"><span>Position information</span></label>
+        </div>
+        <button class="button button-secondary check-answer" type="button">Check answer</button>
+        <p class="quiz-feedback" aria-live="polite"></p>
+      </fieldset>
+
+      <fieldset class="quiz-card" data-correct="0" data-explanation="The two mechanisms attack different resources and different parts of a Transformer block.">
+        <legend><span>3</span>Why are MLA and MoE complementary?</legend>
+        <div class="quiz-options">
+          <label><input type="radio" name="quiz-2" value="0"><span>They target cache state and active feed-forward work respectively</span></label>
+<label><input type="radio" name="quiz-2" value="1"><span>They both remove tokenization</span></label>
+<label><input type="radio" name="quiz-2" value="2"><span>They both run every parameter</span></label>
+<label><input type="radio" name="quiz-2" value="3"><span>They eliminate all communication</span></label>
+        </div>
+        <button class="button button-secondary check-answer" type="button">Check answer</button>
+        <p class="quiz-feedback" aria-live="polite"></p>
+      </fieldset></div>
+      <div class="score-box" aria-live="polite"><span>Your score</span><strong id="quiz-score">0 / 3</strong></div>
+      <button class="complete-button" type="button" data-complete="quiz">Mark lesson complete</button>
+    </section>
+
+    <section class="finish-section">
+      <p class="eyebrow">END OF PAPER 18</p>
+      <h2>You now own the map. Revisit the math when you need the terrain.</h2>
+      <div class="finish-actions"><a class="button button-primary" href="#top">Review from top ↑</a><button class="button button-secondary" id="download-notes" type="button">Download memory notes</button></div>
+    </section>
+  </main>
+
+  <aside class="progress-dock" aria-label="Lesson completion">
+    <div><span>Lesson progress</span><strong id="completion-label">0%</strong></div>
+    <div class="completion-track"><span id="completion-bar"></span></div>
+  </aside>
+
+  <footer>
+    <div><span class="brand-mark">P/18</span><p>Independent educational notes. Read the original paper for authoritative details.</p></div>
+    <a href="https://arxiv.org/abs/2405.04434" target="_blank" rel="noreferrer">arXiv:2405.04434 ↗</a>
+  </footer>
+  <script>window.PAPER_META = {"slug":"deepseek-v2","shortTitle":"DeepSeek-V2","memoryHooks":["MLA caches a latent, not every full per-head key and value.","Decoupled RoPE keeps a small positional path beside the content latent.","MLA attacks cache bandwidth; MoE attacks activated feed-forward capacity.","DeepSeek-V2 reports 236B total parameters and roughly 21B activated per token."]};</script>
+  <script src="script.js"></script>
+</body>
+</html>
